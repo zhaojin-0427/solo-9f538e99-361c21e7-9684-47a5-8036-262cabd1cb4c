@@ -12,7 +12,13 @@ import time
 import uuid
 from collections import deque
 
-from config import MAX_CONCURRENT_ROUNDS, MODE_FIXED, MODE_LEGACY, PROBES
+from config import (
+    MAX_CONCURRENT_ROUNDS,
+    MODE_FIXED,
+    MODE_LEGACY,
+    PROBE_IDS,
+    PROBES,
+)
 from prober import ENGINES, STATUS_TIMEOUT, STATUS_UNREACHABLE
 from socket_gauge import GAUGE
 
@@ -52,18 +58,26 @@ class RoundManager:
         round_id = uuid.uuid4().hex[:8]
         with self._mode_lock:
             engine = self._mode
-        probe_modes = {p["id"]: p["mode"] for p in self.supervisor.snapshot()}
+        # 热切换对账快照：实际已确认模式 + 每探头切换版本 + 当时切换状态。
+        # 快照只取注册表内存状态，不等待任何切换确认 -> 不拖慢发起。
+        ctrl = self.supervisor.control_snapshot()
+        probe_modes = {pid: ctrl[pid]["mode"] for pid in PROBE_IDS}
         record = {
             "round_id": round_id,
             "tag": tag,
             "engine": engine,
             "state": "running",
             "probe_modes_at_start": probe_modes,
+            "switch_versions_at_start": {
+                pid: ctrl[pid]["version"] for pid in PROBE_IDS},
+            "switch_states_at_start": {
+                pid: ctrl[pid]["switch_state"] for pid in PROBE_IDS},
             "started_at": time.time(),
             "finished_at": None,
             "elapsed_ms": None,
             "results": None,
             "analysis": [],
+            "uncertain_probes": {},
             "budget_ok": None,
             "pid": _pid(),
         }
@@ -108,6 +122,9 @@ class RoundManager:
             record["stats"] = summary["stats"]
             record["elapsed_ms"] = summary["elapsed_ms"]
             record["budget_ok"] = summary["elapsed_ms"] <= 500
+            # 热切换不确定性：照常拿到实测结论，但相关探头本轮免判误报
+            record["uncertain_probes"] = self._compute_uncertain(record)
+            self._annotate_uncertain_results(record)
             record["analysis"] = self._analyze(record, summary)
         except Exception as exc:  # noqa: BLE001 - 页面需看到失败原因
             record["error"] = repr(exc)
@@ -119,14 +136,62 @@ class RoundManager:
                 self._active -= 1
                 self._slots.notify_all()
 
+    def _compute_uncertain(self, record):
+        """找出本轮“模式不确定”的探头。
+
+        判定（满足其一）：
+          * 轮次发起时该探头已有受理后待确认（confirming）或尚未对账
+            （unconfirmed）的切换 —— 实测时刻的模式可能与快照不同；
+          * 本轮运行期间该探头又受理了新的切换请求（切换版本增长）——
+            命令可能在发包前后落到探头，快照模式不再代表实测模式。
+        """
+        uncertain = {}
+        for pid in PROBE_IDS:
+            reasons = []
+            state0 = record["switch_states_at_start"].get(pid)
+            if state0 == "confirming":
+                reasons.append("switch_pending_at_start")
+            elif state0 == "unconfirmed":
+                reasons.append("switch_unconfirmed_at_start")
+            if self.supervisor.registry.version_of(pid) > \
+                    record["switch_versions_at_start"].get(pid, 0):
+                reasons.append("changed_during_round")
+            if reasons:
+                uncertain[pid] = reasons
+        return uncertain
+
+    def _annotate_uncertain_results(self, record):
+        for pid, reasons in record["uncertain_probes"].items():
+            res = (record.get("results") or {}).get(pid)
+            if isinstance(res, dict):
+                res["mode_uncertain"] = True
+                res["uncertain_reasons"] = reasons
+
     def _analyze(self, record, summary):
         notes = []
         modes = record["probe_modes_at_start"]
+        uncertain = record.get("uncertain_probes", {})
         for probe in PROBES:
             pid = probe["id"]
             res = summary["results"].get(pid) or {}
             status = res.get("status")
             actual = modes.get(pid)
+            # 模式不确定的探头：实测结论照常保留，但本轮免判误报/归属，
+            # 只给出豁免说明，避免用过期快照下结论。
+            if pid in uncertain:
+                reason_text = {
+                    "switch_pending_at_start": "发起时已有切换待确认",
+                    "switch_unconfirmed_at_start": "发起时切换尚未确认对账",
+                    "changed_during_round": "本轮运行期间该探头改过设置",
+                }.get(uncertain[pid][0], "热切换进行中")
+                notes.append({
+                    "probe_id": pid,
+                    "kind": "uncertain_exempt",
+                    "message": "模式不确定（%s）：%s 本轮仍给出实测结论 %s，"
+                               "但本轮免判该探头误报"
+                               % (reason_text, pid, status),
+                })
+                continue
             if status == STATUS_UNREACHABLE and actual != "closed":
                 notes.append({
                     "probe_id": pid,

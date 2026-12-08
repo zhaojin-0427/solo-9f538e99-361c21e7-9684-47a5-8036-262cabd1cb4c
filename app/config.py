@@ -53,6 +53,17 @@ MAX_CONCURRENT_ROUNDS = 2     # 两轮并发
 # 每轮每探头一个 UDP 套接字 => 两轮并发探测端最多 2*4 = 8 个
 SOCKET_CAP = len(PROBES) * MAX_CONCURRENT_ROUNDS
 
+# ---- 探头热切换确认（需求硬约束） ----
+# 单次切换请求从命令“发出”到收到探头 mode_ack 的最长无结论时间：
+# 满 1.5s 仍无匹配回执 -> 该请求标记 unconfirmed，页面显示“未确认”。
+SWITCH_CONFIRM_TIMEOUT_S = 1.5
+# 每个探头保留的最近切换请求条数（供 /api/status 与排查对账）
+SWITCH_HISTORY_PER_PROBE = 12
+# 探头控制通道单次 os.read 字节数（按行自行分帧，避免 TextIO 预读吞行）
+CONTROL_READ_CHUNK = 65536
+# 启动时等待四个探头 ready 事件的最长时间
+PROBE_READY_TIMEOUT_S = 5.0
+
 # ---- Flask ----
 FLASK_HOST = os.environ.get("FLASK_HOST", "0.0.0.0")
 FLASK_PORT = int(os.environ.get("FLASK_PORT", "8080"))

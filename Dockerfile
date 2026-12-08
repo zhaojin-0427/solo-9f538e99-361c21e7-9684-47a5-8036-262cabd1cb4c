@@ -10,6 +10,9 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app ./app
+# 核对/复测脚本（run_strace.sh、hot_switch_check.py、smoke.py），
+# 供 `docker compose exec inspection ...` 在容器内对照接口与探头事件
+COPY scripts ./scripts
 
 EXPOSE 8080
 # 单容器内：Flask 主进程 + 4 个探头子进程；切换/回退不重启主进程

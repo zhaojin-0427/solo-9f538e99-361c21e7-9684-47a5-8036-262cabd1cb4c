@@ -14,21 +14,30 @@
   .card h2 { margin: 0 0 12px; font-size: 15px; color: #243b53; }
   .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
   .probe { border: 1px solid #d9e2ec; border-radius: 8px; padding: 12px; }
-  .probe h3 { margin: 0 0 6px; font-size: 14px; }
+  .probe.pending { border-color: #2563eb; box-shadow: 0 0 0 2px rgba(37,99,235,.15); }
+  .probe.unconfirmed { border-color: #b45309; box-shadow: 0 0 0 2px rgba(180,83,9,.18); }
+  .probe h3 { margin: 0 0 6px; font-size: 14px; display:flex; justify-content:space-between; align-items:center; gap:6px; }
   .probe .addr { color: #627d98; font-size: 12px; margin-bottom: 8px; }
-  select, button { font-size: 13px; padding: 6px 10px; border-radius: 6px; }
-  select { border: 1px solid #bcccdc; width: 100%; margin-bottom: 6px; }
+  select, button, input { font-size: 13px; padding: 6px 10px; border-radius: 6px; }
+  select { border: 1px solid #bcccdc; width: 100%; margin-bottom: 6px; background:#fff; }
+  select:disabled { background: #f0f4f8; color: #627d98; }
   button { border: 0; cursor: pointer; background: #2563eb; color: #fff; }
   button.gray { background: #486581; }
   button.amber { background: #b45309; }
   button.green { background: #047857; }
   button.red { background: #b91c1c; }
   button:disabled { opacity: .5; cursor: wait; }
-  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; white-space:nowrap; }
   .b-echo { background: #d1fae5; color: #065f46; }
   .b-delay_echo { background: #dbeafe; color: #1e40af; }
   .b-silent { background: #fef3c7; color: #92400e; }
   .b-closed { background: #fee2e2; color: #991b1b; }
+  .sw { font-size: 11.5px; line-height: 1.5; border-radius: 6px; padding: 5px 8px; margin-top: 2px;
+        background: #f0f4f8; color: #334e68; word-break: break-all; }
+  .sw.confirming { background: #dbeafe; color: #1e40af; }
+  .sw.confirmed { background: #ecfdf5; color: #065f46; }
+  .sw.unconfirmed { background: #fef3c7; color: #92400e; }
+  .sw.failed { background: #fee2e2; color: #991b1b; }
   .kv { display: flex; flex-wrap: wrap; gap: 18px; font-size: 13px; }
   .kv b { font-size: 16px; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -45,23 +54,34 @@
         margin: 4px 0; border-radius: 4px; font-size: 12px; }
   .ok-note { background: #ecfdf5; border-left: 4px solid #047857; padding: 6px 10px;
              margin: 4px 0; border-radius: 4px; font-size: 12px; }
+  .unc-note { background: #eef2ff; border-left: 4px solid #4338ca; padding: 6px 10px;
+              margin: 4px 0; border-radius: 4px; font-size: 12px; }
+  .unc-tag { display:inline-block; margin-left:4px; padding: 0 6px; border-radius: 999px;
+            background: #e0e7ff; color: #3730a3; font-size: 11px; font-weight: 600; }
   .row-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-  #msg { font-size: 12px; color: #b45309; min-height: 16px; }
+  #msg { font-size: 12px; min-height: 16px; }
+  #msg.err { color: #b91c1c; }
+  #msg.ok { color: #047857; }
+  #msg.warn { color: #b45309; }
   code { background: #f0f4f8; padding: 1px 5px; border-radius: 4px; }
+  .ev-time { color: #829ab1; white-space: nowrap; }
+  .ev-ack { color: #065f46; }
+  .ev-other { color: #627d98; }
 </style>
 </head>
 <body>
-<header><h1>UDP 探头巡检演练台 —— 误报复现 / 修复 / 回退</h1></header>
+<header><h1>UDP 探头巡检演练台 —— 误报复现 / 修复 / 热切换确认</h1></header>
 <div class="wrap">
 
   <div class="card">
     <h2>服务与引擎</h2>
     <div class="kv">
-      <div>服务 PID：<b id="pid">-</b><br><span class="note">切换/回退不重启，PID 保持不变</span></div>
+      <div>服务 PID：<b id="pid">-</b><br><span class="note">切换/回退/探头暂停恢复都不重启，PID 保持不变</span></div>
       <div>引擎模式：<b id="engine">-</b></div>
       <div>探测端 UDP 套接字实测峰值：<b id="peak">-</b> / 上限 8</div>
       <div>当前占用：<b id="cur">-</b></div>
       <div>进行中轮次：<b id="active">-</b></div>
+      <div>切换确认中：<b id="swpending">0</b><br><span class="note">未确认：<span id="swunconf">无</span></span></div>
     </div>
     <div class="row-actions" style="margin-top:12px">
       <button class="green" onclick="setEngine('fix')">启用修复（fixed）</button>
@@ -72,11 +92,14 @@
   </div>
 
   <div class="card">
-    <h2>4 个本地 IPv4 UDP 探头</h2>
+    <h2>4 个本地 IPv4 UDP 探头（下拉切换后须等探头回执确认模式+延迟才记成功）</h2>
     <div class="grid4" id="probes"></div>
     <p class="note" style="margin-top:10px">
       echo=立即回显；delay_echo=延迟 150ms 回显（仍在 300ms 窗口内→正常；可改成 400ms 制造迟到包）；
       silent=收包不回（超时）；closed=关闭端口（不可达）。
+      切换发出满 <b>1.5s</b> 无回执显示“未确认”；探头恢复后页面按探头实际生效的设置对账更新，
+      迟到旧回执不会把页面翻回旧设置。同一探头已有切换待确认时，新请求默认排队等候；
+      接口传 <code>{"conflict":"busy"}</code> 则立即 409 报忙并拒绝该次切换。
     </p>
   </div>
 
@@ -85,6 +108,7 @@
     <div class="row-actions">
       <button onclick="startRound(false)">发起单轮</button>
       <button class="gray" onclick="startRound(true)">发起两轮交错巡检（并发）</button>
+      <span class="note">修复模式下，本轮改过设置或切换待确认的探头照常实测，标记“模式不确定”，本轮免判其误报。</span>
     </div>
   </div>
 
@@ -92,9 +116,17 @@
     <h2>轮次结果（按轮次 × 探头）</h2>
     <table>
       <thead><tr>
-        <th>轮次</th><th>引擎</th><th>状态</th><th>耗时</th><th>四台结论</th><th>误报分析</th>
+        <th>轮次</th><th>引擎</th><th>状态</th><th>耗时</th><th>四台结论</th><th>误报分析 / 不确定性豁免</th>
       </tr></thead>
       <tbody id="rounds"><tr><td colspan="6" class="note">暂无轮次</td></tr></tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>探头控制事件（stdin 命令 / stdout 回执对照）</h2>
+    <table>
+      <thead><tr><th>接收时间</th><th>探头</th><th>事件</th><th>内容</th></tr></thead>
+      <tbody id="events"><tr><td colspan="4" class="note">暂无事件</td></tr></tbody>
     </table>
   </div>
 
@@ -102,58 +134,144 @@
 
 <script>
 const MODES = ["echo","delay_echo","silent","closed"];
-let statusTimer = null;
+const MODE_CN = {echo:"echo 立即回显", delay_echo:"delay_echo 延迟回显", silent:"silent 不回", closed:"closed 关闭端口"};
+let lastStatus = null;
+const inflight = {};   // probeId -> true（页面发起的切换在途）
+
+function setMsg(text, kind) {
+  const el = document.getElementById("msg");
+  el.textContent = text || "";
+  el.className = kind || "";
+}
+
+async function apiJson(url, method="GET", body=null) {
+  const opt = {method, headers:{"Content-Type":"application/json"}};
+  if (body !== null) opt.body = JSON.stringify(body);
+  let resp, data = null;
+  try {
+    resp = await fetch(url, opt);
+    data = await resp.json();
+  } catch (e) {
+    return {http_ok:false, status:0, data:{ok:false, error:"网络/解析错误: "+e}};
+  }
+  return {http_ok: resp.ok, status: resp.status, data};
+}
 
 async function api(url, method="GET", body=null) {
-  const opt = {method, headers:{"Content-Type":"application/json"}};
-  if (body) opt.body = JSON.stringify(body);
-  const r = await fetch(url, opt);
-  const data = await r.json();
-  if (!data.ok) { document.getElementById("msg").textContent = data.error; throw new Error(data.error); }
-  document.getElementById("msg").textContent = "";
+  const {data} = await apiJson(url, method, body);
+  if (!data.ok) { setMsg(data.error || "请求失败", "err"); throw new Error(data.error); }
   return data;
 }
 
-function badge(mode) { return `<span class="badge b-${mode}">${mode}</span>`; }
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, c =>
+    ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+
+function badge(mode) { return `<span class="badge b-${mode}">${esc(mode)}</span>`; }
+
+function fmtTs(ts) {
+  if (!ts) return "-";
+  const d = new Date(ts * 1000);
+  const p = n => String(n).padStart(2, "0");
+  return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${String(d.getMilliseconds()).padStart(3,"0")}`;
+}
+
+function switchLine(p) {
+  const sw = p.switch || {};
+  const st = p.switch_state || "idle";
+  if (st === "idle") {
+    return `<div class="sw confirmed">实际生效：${esc(p.mode)}${p.mode==="delay_echo" ? " @"+p.delay_ms+"ms" : ""}（启动默认）</div>`;
+  }
+  const req = sw.req_id ? sw.req_id.slice(0,8) : "-";
+  if (st === "confirming") {
+    return `<div class="sw confirming">⏳ 切换确认中：${esc(sw.mode)}${sw.mode==="delay_echo" ? " @"+sw.delay_ms+"ms" : ""}
+      · req ${req} · 已发出 ${sw.age_ms ?? 0}ms / 超时 ${sw.timeout_ms}ms<br>
+      <span class="note">页面当前仍按已确认设置 ${esc(p.mode)} 显示</span></div>`;
+  }
+  if (st === "confirmed") {
+    return `<div class="sw confirmed">✓ 已确认生效：${esc(sw.mode)}${sw.mode==="delay_echo" ? " @"+sw.delay_ms+"ms" : ""}
+      · req ${req} · 回执 ${sw.elapsed_ms}ms${sw.generation!=null ? " · gen"+sw.generation : ""}</div>`;
+  }
+  if (st === "unconfirmed") {
+    const late = sw.late_ack ? "；已收到迟到回执并按实际设置对账" : "";
+    return `<div class="sw unconfirmed">⚠ 未确认：${esc(sw.mode)}${sw.mode==="delay_echo" ? " @"+sw.delay_ms+"ms" : ""}
+      发出满 1.5s 无匹配回执（req ${req}）${late}<br>
+      <span class="note">当前实际生效（最后确认/对账）：${esc(p.mode)}${p.mode==="delay_echo" ? " @"+p.delay_ms+"ms" : ""}；探头恢复后自动更新</span></div>`;
+  }
+  return `<div class="sw failed">✗ 切换失败：${esc(sw.error || "未知错误")}；实际仍为 ${esc(p.mode)}</div>`;
+}
 
 async function refresh() {
-  const s = await api("/api/status");
+  let s;
+  try { s = await api("/api/status"); } catch (e) { return; }
+  lastStatus = s;
   document.getElementById("pid").textContent = s.pid;
   document.getElementById("engine").innerHTML =
     `<span class="pill p-${s.engine_mode}">${s.engine_mode}</span>`;
   document.getElementById("peak").textContent = s.socket_peak_observed;
   document.getElementById("cur").textContent = s.socket_current;
   document.getElementById("active").textContent = s.active_rounds;
+  document.getElementById("swpending").textContent = s.switch_pending || 0;
+  document.getElementById("swunconf").textContent =
+    (s.switch_unconfirmed || []).length ? s.switch_unconfirmed.join(", ") : "无";
 
   const box = document.getElementById("probes");
   box.innerHTML = "";
   for (const p of s.probes) {
+    const st = p.switch_state || "idle";
+    const cardCls = st === "confirming" ? "probe pending"
+                  : st === "unconfirmed" ? "probe unconfirmed" : "probe";
+    // 确认中/未确认时，下拉展示“最近请求值”（用户刚选的），否则展示实际生效值
+    const selectValue = (st === "confirming" || st === "unconfirmed")
+      ? (p.requested_mode || p.mode) : p.mode;
+    const disabled = st === "confirming" || inflight[p.id] ? "disabled" : "";
+    const delayVal = (st === "confirming" || st === "unconfirmed")
+      ? (p.requested_delay_ms ?? p.delay_ms) : p.delay_ms;
     const div = document.createElement("div");
-    div.className = "probe";
-    div.innerHTML = `<h3>${p.id} ${badge(p.mode)}</h3>
-      <div class="addr">${p.host}:${p.port} · 子进程 PID ${p.pid}</div>
-      <select onchange="changeMode('${p.id}', this.value)">
-        ${MODES.map(m => `<option value="${m}" ${m===p.mode?"selected":""}>${m}</option>`).join("")}
+    div.className = cardCls;
+    div.innerHTML = `<h3><span>${p.id}</span>${badge(p.mode)}</h3>
+      <div class="addr">${p.host}:${p.port} · 子进程 PID ${p.pid} · ${p.alive?"在线":"<b style='color:#b91c1c'>退出</b>"}</div>
+      <select ${disabled} onchange="changeMode('${p.id}', this.value)">
+        ${MODES.map(m => `<option value="${m}" ${m===selectValue?"selected":""}>${m}</option>`).join("")}
       </select>
-      ${p.mode === "delay_echo" ? `<input value="${p.delay_ms}" id="d-${p.id}"
+      ${selectValue === "delay_echo" ? `<input value="${esc(delayVal)}" id="d-${p.id}"
          style="width:96%;font-size:12px;padding:4px" placeholder="delay_ms">
-         <button class="gray" style="margin-top:4px;width:100%"
+         <button class="gray" style="margin-top:4px;width:100%" ${disabled}
          onclick="changeMode('${p.id}','delay_echo', document.getElementById('d-${p.id}').value)">
-         设置延迟(ms)</button>` : ""}`;
+         设置延迟(ms)并确认</button>` : ""}
+      ${switchLine(p)}`;
     box.appendChild(div);
   }
   refreshRounds();
+  refreshEvents();
 }
 
 async function changeMode(id, mode, delay) {
-  const body = {mode};
-  if (mode === "delay_echo" && delay) body.delay_ms = parseInt(delay, 10);
-  await api(`/api/probes/${id}/mode`, "POST", body);
-  refresh();
+  if (inflight[id]) { setMsg(`${id} 上一次切换仍在确认，请稍候（同探头请求在服务端排队）`, "warn"); }
+  inflight[id] = true;
+  try {
+    const body = {mode};
+    if (mode === "delay_echo") body.delay_ms = delay ? parseInt(delay, 10) : 150;
+    const {http_ok, status, data} = await apiJson(`/api/probes/${id}/mode`, "POST", body);
+    if (http_ok && data.ok && data.confirmed) {
+      setMsg(`${id} 已确认生效：${data.mode}${data.mode==="delay_echo"?" @"+data.delay_ms+"ms":""}（req ${data.req_id.slice(0,8)}，${data.elapsed_ms}ms）`, "ok");
+    } else if (status === 409 || data.code === "probe_busy") {
+      setMsg(`${id} 报忙：已有切换待确认，本次 ${mode} 已被拒绝（未发出）`, "err");
+    } else if (data.state === "unconfirmed") {
+      setMsg(`${id} ${mode} 切换 1.5s 无确认回执，已标记“未确认”；探头恢复后按实际生效设置更新`, "warn");
+    } else {
+      setMsg(`${id} 切换未成功：${data.error || ("HTTP "+status)}`, "err");
+    }
+  } finally {
+    inflight[id] = false;
+    refresh();
+  }
 }
 
 async function setEngine(kind) {
   await api(`/api/mode/${kind}`, "POST");
+  setMsg(`引擎已切换为 ${kind === "fix" ? "fixed（修复）" : "legacy（旧模式）"}，只影响之后发起的轮次`, "ok");
   refresh();
 }
 
@@ -162,18 +280,23 @@ async function resetPeak() { await api("/api/peak/reset", "POST"); refresh(); }
 async function startRound(two) {
   if (two) await api("/api/rounds/two", "POST", {stagger_ms: 80});
   else await api("/api/rounds", "POST");
-  setTimeout(refresh, 100);
+  setMsg("巡检已发起，结果将在 500ms 预算内可查…", "");
+  setTimeout(refresh, 120);
   setTimeout(refresh, 600);
+  setTimeout(refresh, 1200);
 }
 
 function stCell(res) {
   if (!res) return '<span class="note">-</span>';
-  return `<span class="st-${res.status}">${res.status}</span>
-          <div class="note">${res.detail}<br>${res.elapsed_ms}ms · seq=${res.seq}</div>`;
+  const unc = res.mode_uncertain
+    ? `<span class="unc-tag" title="${esc((res.uncertain_reasons||[]).join(","))}">模式不确定·免判</span>` : "";
+  return `<span class="st-${res.status}">${res.status}</span>${unc}
+          <div class="note">${esc(res.detail)}<br>${res.elapsed_ms}ms · seq=${res.seq}</div>`;
 }
 
 async function refreshRounds() {
-  const d = await api("/api/rounds");
+  let d;
+  try { d = await api("/api/rounds"); } catch (e) { return; }
   const tb = document.getElementById("rounds");
   if (!d.rounds.length) { tb.innerHTML = '<tr><td colspan="6" class="note">暂无轮次</td></tr>'; return; }
   tb.innerHTML = d.rounds.slice().reverse().map(r => {
@@ -181,23 +304,51 @@ async function refreshRounds() {
       ? Object.entries(r.results).map(([pid, res]) =>
           `<div><b>${pid}</b>：${stCell(res)}</div>`).join("")
       : '<span class="st-running">running…</span>';
-    const notes = (r.analysis || []).map(n =>
-      n.kind === "false_positive"
-        ? `<div class="fp">⚠ ${n.message}</div>`
-        : `<div class="ok-note">✓ ${n.message}</div>`).join("") || '<span class="note">—</span>';
+    const notes = (r.analysis || []).map(n => {
+      if (n.kind === "false_positive")
+        return `<div class="fp">⚠ ${esc(n.message)}</div>`;
+      if (n.kind === "uncertain_exempt")
+        return `<div class="unc-note">◈ ${esc(n.message)}</div>`;
+      return `<div class="ok-note">✓ ${esc(n.message)}</div>`;
+    }).join("") || '<span class="note">—</span>';
+    const uncList = Object.keys(r.uncertain_probes || {});
+    const uncLine = uncList.length
+      ? `<div class="unc-note" style="margin-top:6px">模式不确定探头：${uncList.join(", ")}（本轮免判误报，实测结论保留）</div>` : "";
     return `<tr>
-      <td><code>${r.round_id.slice(0,8)}</code><br><span class="note">${r.tag||""}</span></td>
+      <td><code>${r.round_id.slice(0,8)}</code><br><span class="note">${esc(r.tag||"")}</span></td>
       <td><span class="pill p-${r.engine}">${r.engine}</span></td>
       <td class="st-${r.state}">${r.state}</td>
       <td>${r.elapsed_ms ?? "-"} ms<br><span class="note">预算≤500：${r.budget_ok ?? "-"}</span></td>
       <td>${cells}</td>
-      <td>${notes}${r.stats?`<div class="note" style="margin-top:6px">峰值=${r.stats.gauge_peak_in_process}，丢弃串轮/迟到包=${r.stats.discarded_packets}</div>`:""}</td>
+      <td>${notes}${uncLine}${r.stats?`<div class="note" style="margin-top:6px">峰值=${r.stats.gauge_peak_in_process}，丢弃串轮/迟到包=${r.stats.discarded_packets}</div>`:""}</td>
     </tr>`;
   }).join("");
 }
 
+async function refreshEvents() {
+  let d;
+  try { d = await api("/api/events"); } catch (e) { return; }
+  const tb = document.getElementById("events");
+  const evs = (d.events || []).slice(-18).reverse();
+  if (!evs.length) { tb.innerHTML = '<tr><td colspan="4" class="note">暂无事件</td></tr>'; return; }
+  tb.innerHTML = evs.map(e => {
+    const isAck = e.event === "mode_ack" || e.event === "mode";
+    let detail;
+    if (isAck) {
+      detail = `req=<code>${esc((e.req_id||"-").slice(0,8))}</code> ok=${e.ok !== false} mode=<b>${esc(e.mode||"")}</b> delay=${e.delay_ms??"-"}ms gen=${e.generation??"-"}${e.error?` <span style="color:#b91c1c">${esc(e.error)}</span>`:""}`;
+    } else {
+      detail = esc(JSON.stringify(Object.fromEntries(Object.entries(e).filter(([k])=>!["_recv_ts","id","event"].includes(k)))));
+    }
+    return `<tr>
+      <td class="ev-time">${fmtTs(e._recv_ts)}</td>
+      <td>${esc(e.id||"-")}</td>
+      <td class="${isAck?"ev-ack":"ev-other"}">${esc(e.event||"")}</td>
+      <td>${detail}</td></tr>`;
+  }).join("");
+}
+
 refresh();
-setInterval(refresh, 1500);
+setInterval(refresh, 700);
 </script>
 </body>
 </html>

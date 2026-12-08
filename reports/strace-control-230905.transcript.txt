@@ -1,0 +1,11 @@
+[demo] ready <- {"event": "ready", "id": "probe-ctl", "port": 3999, "mode": "echo", "delay_ms": 150}
+[demo] send -> {"cmd": "set_mode", "req_id": "ctl-closed-1", "mode": "closed", "delay_ms": 150}
+[demo] send -> {"cmd": "set_mode", "req_id": "ctl-echo-2", "mode": "echo", "delay_ms": 200}
+[demo] recv <- {"event": "mode_ack", "id": "probe-ctl", "req_id": "ctl-closed-1", "ok": true, "mode": "closed", "delay_ms": 150, "generation": 1}
+[demo] recv <- {"event": "mode_ack", "id": "probe-ctl", "req_id": "ctl-echo-2", "ok": true, "mode": "echo", "delay_ms": 200, "generation": 2}
+[demo] SIGSTOP probe pid=768
+[demo] send -> {"cmd": "set_mode", "req_id": "ctl-silent-3", "mode": "silent", "delay_ms": 150}
+[demo] SIGCONT probe pid=768
+[demo] recv <- {"event": "mode_ack", "id": "probe-ctl", "req_id": "ctl-silent-3", "ok": true, "mode": "silent", "delay_ms": 150, "generation": 3}
+[demo] probe exited cleanly rc=0
+[demo] CONTROL CHANNEL DEMO OK
