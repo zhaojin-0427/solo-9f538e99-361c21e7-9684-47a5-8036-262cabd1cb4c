@@ -1,0 +1,15 @@
+services:
+  inspection:
+    build: .
+    image: udp-inspection:latest
+    container_name: udp-inspection
+    ports:
+      - "8080:8080"
+      # 4 个 UDP 探头口仅在容器内回环使用；如想从宿主机直连可放开：
+      # - "3901-3904:3901-3904/udp"
+    cap_add:
+      # strace 跟踪需要；普通巡检不依赖
+      - SYS_PTRACE
+    security_opt:
+      - seccomp:unconfined
+    restart: unless-stopped

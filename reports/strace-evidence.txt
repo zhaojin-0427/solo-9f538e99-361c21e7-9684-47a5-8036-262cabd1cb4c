@@ -1,0 +1,9 @@
+# strace 核对摘要（probe-3=3903 关闭，其余 echo）
+
+## legacy（共享未连接套接字，IP_RECVERR 开启但不读错误队列）
+1488  21:02:18.887019 sendto(3<UDP:[0.0.0.0:40676]>, "PING|84f830bd|3", 15, 0, {sa_family=AF_INET, sin_port=htons(3903), sin_addr=inet_addr("127.0.0.1")}, 16) = 15
+1488  21:02:18.937483 sendto(3<UDP:[0.0.0.0:40676]>, "PING|84f830bd|4", 15, 0, {sa_family=AF_INET, sin_port=htons(3904), sin_addr=inet_addr("127.0.0.1")}, 16) = -1 ECONNREFUSED (Connection refused)
+
+## fixed（每探头独立 connected 套接字）
+1513  21:02:19.537918 connect(5<UDP:[44745087]>, {sa_family=AF_INET, sin_port=htons(3903), sin_addr=inet_addr("127.0.0.1")}, 16) = 0
+1513  21:02:19.538902 recvfrom(5<UDP:[127.0.0.1:58596->127.0.0.1:3903]>, 0x264b3a10, 4096, 0, NULL, NULL) = -1 ECONNREFUSED (Connection refused)

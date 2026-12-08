@@ -1,0 +1,76 @@
+{
+  "round_id": "e10e291c",
+  "engine": "legacy",
+  "started_at": 421696004.34792197,
+  "elapsed_ms": 300.2,
+  "results": {
+    "probe-1": {
+      "probe_id": "probe-1",
+      "address": "127.0.0.1:3901",
+      "seq": 1,
+      "status": "ok",
+      "detail": "收到同序号回包",
+      "elapsed_ms": 204.0
+    },
+    "probe-2": {
+      "probe_id": "probe-2",
+      "address": "127.0.0.1:3902",
+      "seq": 2,
+      "status": "ok",
+      "detail": "收到同序号回包",
+      "elapsed_ms": 204.2
+    },
+    "probe-3": {
+      "probe_id": "probe-3",
+      "address": "127.0.0.1:3903",
+      "seq": 3,
+      "status": "timeout",
+      "detail": "等待窗口内未取得本探头回包",
+      "elapsed_ms": 300.1
+    },
+    "probe-4": {
+      "probe_id": "probe-4",
+      "address": "127.0.0.1:3904",
+      "seq": 4,
+      "status": "unreachable",
+      "detail": "sendto 报错：ECONNREFUSED: Connection refused —— 旧模式未核对错误队列中的原始目的地址",
+      "elapsed_ms": 152.9
+    }
+  },
+  "stats": {
+    "sockets_used": 1,
+    "socket_cap": 8,
+    "gauge_peak_in_process": 1,
+    "discarded_packets": 0,
+    "mismatched_packets": [
+      {
+        "blamed": "probe-4",
+        "syscall": "sendto",
+        "error": "ECONNREFUSED: Connection refused",
+        "note": "错误可能来自更早 sendto 的已关闭探头"
+      }
+    ]
+  },
+  "probes": [
+    {
+      "id": "probe-1",
+      "host": "127.0.0.1",
+      "port": 3901
+    },
+    {
+      "id": "probe-2",
+      "host": "127.0.0.1",
+      "port": 3902
+    },
+    {
+      "id": "probe-3",
+      "host": "127.0.0.1",
+      "port": 3903
+    },
+    {
+      "id": "probe-4",
+      "host": "127.0.0.1",
+      "port": 3904
+    }
+  ]
+}

@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>UDP 探头巡检演练台</title>
+<style>
+  body { font-family: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+         margin: 0; background: #f4f6fa; color: #1f2933; }
+  header { background: #102a43; color: #fff; padding: 14px 24px; }
+  header h1 { margin: 0; font-size: 18px; }
+  .wrap { padding: 20px 24px; max-width: 1180px; margin: 0 auto; }
+  .card { background: #fff; border-radius: 10px; padding: 16px 20px; margin-bottom: 18px;
+          box-shadow: 0 1px 3px rgba(16,42,67,.12); }
+  .card h2 { margin: 0 0 12px; font-size: 15px; color: #243b53; }
+  .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .probe { border: 1px solid #d9e2ec; border-radius: 8px; padding: 12px; }
+  .probe h3 { margin: 0 0 6px; font-size: 14px; }
+  .probe .addr { color: #627d98; font-size: 12px; margin-bottom: 8px; }
+  select, button { font-size: 13px; padding: 6px 10px; border-radius: 6px; }
+  select { border: 1px solid #bcccdc; width: 100%; margin-bottom: 6px; }
+  button { border: 0; cursor: pointer; background: #2563eb; color: #fff; }
+  button.gray { background: #486581; }
+  button.amber { background: #b45309; }
+  button.green { background: #047857; }
+  button.red { background: #b91c1c; }
+  button:disabled { opacity: .5; cursor: wait; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; }
+  .b-echo { background: #d1fae5; color: #065f46; }
+  .b-delay_echo { background: #dbeafe; color: #1e40af; }
+  .b-silent { background: #fef3c7; color: #92400e; }
+  .b-closed { background: #fee2e2; color: #991b1b; }
+  .kv { display: flex; flex-wrap: wrap; gap: 18px; font-size: 13px; }
+  .kv b { font-size: 16px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { border-bottom: 1px solid #e4e7eb; padding: 8px 10px; text-align: left; vertical-align: top; }
+  .st-ok { color: #047857; font-weight: 600; }
+  .st-unreachable { color: #b91c1c; font-weight: 600; }
+  .st-timeout { color: #b45309; font-weight: 600; }
+  .st-running { color: #2563eb; font-weight: 600; }
+  .pill { padding: 2px 8px; border-radius: 999px; font-size: 12px; }
+  .p-legacy { background: #fee2e2; color: #991b1b; }
+  .p-fixed { background: #d1fae5; color: #065f46; }
+  .note { font-size: 12px; color: #627d98; }
+  .fp { background: #fee2e2; border-left: 4px solid #b91c1c; padding: 6px 10px;
+        margin: 4px 0; border-radius: 4px; font-size: 12px; }
+  .ok-note { background: #ecfdf5; border-left: 4px solid #047857; padding: 6px 10px;
+             margin: 4px 0; border-radius: 4px; font-size: 12px; }
+  .row-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  #msg { font-size: 12px; color: #b45309; min-height: 16px; }
+  code { background: #f0f4f8; padding: 1px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<header><h1>UDP 探头巡检演练台 —— 误报复现 / 修复 / 回退</h1></header>
+<div class="wrap">
+
+  <div class="card">
+    <h2>服务与引擎</h2>
+    <div class="kv">
+      <div>服务 PID：<b id="pid">-</b><br><span class="note">切换/回退不重启，PID 保持不变</span></div>
+      <div>引擎模式：<b id="engine">-</b></div>
+      <div>探测端 UDP 套接字实测峰值：<b id="peak">-</b> / 上限 8</div>
+      <div>当前占用：<b id="cur">-</b></div>
+      <div>进行中轮次：<b id="active">-</b></div>
+    </div>
+    <div class="row-actions" style="margin-top:12px">
+      <button class="green" onclick="setEngine('fix')">启用修复（fixed）</button>
+      <button class="amber" onclick="setEngine('rollback')">回退旧模式（legacy）</button>
+      <button class="gray" onclick="resetPeak()">清零峰值</button>
+      <span id="msg"></span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>4 个本地 IPv4 UDP 探头</h2>
+    <div class="grid4" id="probes"></div>
+    <p class="note" style="margin-top:10px">
+      echo=立即回显；delay_echo=延迟 150ms 回显（仍在 300ms 窗口内→正常；可改成 400ms 制造迟到包）；
+      silent=收包不回（超时）；closed=关闭端口（不可达）。
+    </p>
+  </div>
+
+  <div class="card">
+    <h2>巡检动作（每轮预算 500ms，回包窗口 300ms）</h2>
+    <div class="row-actions">
+      <button onclick="startRound(false)">发起单轮</button>
+      <button class="gray" onclick="startRound(true)">发起两轮交错巡检（并发）</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>轮次结果（按轮次 × 探头）</h2>
+    <table>
+      <thead><tr>
+        <th>轮次</th><th>引擎</th><th>状态</th><th>耗时</th><th>四台结论</th><th>误报分析</th>
+      </tr></thead>
+      <tbody id="rounds"><tr><td colspan="6" class="note">暂无轮次</td></tr></tbody>
+    </table>
+  </div>
+
+</div>
+
+<script>
+const MODES = ["echo","delay_echo","silent","closed"];
+let statusTimer = null;
+
+async function api(url, method="GET", body=null) {
+  const opt = {method, headers:{"Content-Type":"application/json"}};
+  if (body) opt.body = JSON.stringify(body);
+  const r = await fetch(url, opt);
+  const data = await r.json();
+  if (!data.ok) { document.getElementById("msg").textContent = data.error; throw new Error(data.error); }
+  document.getElementById("msg").textContent = "";
+  return data;
+}
+
+function badge(mode) { return `<span class="badge b-${mode}">${mode}</span>`; }
+
+async function refresh() {
+  const s = await api("/api/status");
+  document.getElementById("pid").textContent = s.pid;
+  document.getElementById("engine").innerHTML =
+    `<span class="pill p-${s.engine_mode}">${s.engine_mode}</span>`;
+  document.getElementById("peak").textContent = s.socket_peak_observed;
+  document.getElementById("cur").textContent = s.socket_current;
+  document.getElementById("active").textContent = s.active_rounds;
+
+  const box = document.getElementById("probes");
+  box.innerHTML = "";
+  for (const p of s.probes) {
+    const div = document.createElement("div");
+    div.className = "probe";
+    div.innerHTML = `<h3>${p.id} ${badge(p.mode)}</h3>
+      <div class="addr">${p.host}:${p.port} · 子进程 PID ${p.pid}</div>
+      <select onchange="changeMode('${p.id}', this.value)">
+        ${MODES.map(m => `<option value="${m}" ${m===p.mode?"selected":""}>${m}</option>`).join("")}
+      </select>
+      ${p.mode === "delay_echo" ? `<input value="${p.delay_ms}" id="d-${p.id}"
+         style="width:96%;font-size:12px;padding:4px" placeholder="delay_ms">
+         <button class="gray" style="margin-top:4px;width:100%"
+         onclick="changeMode('${p.id}','delay_echo', document.getElementById('d-${p.id}').value)">
+         设置延迟(ms)</button>` : ""}`;
+    box.appendChild(div);
+  }
+  refreshRounds();
+}
+
+async function changeMode(id, mode, delay) {
+  const body = {mode};
+  if (mode === "delay_echo" && delay) body.delay_ms = parseInt(delay, 10);
+  await api(`/api/probes/${id}/mode`, "POST", body);
+  refresh();
+}
+
+async function setEngine(kind) {
+  await api(`/api/mode/${kind}`, "POST");
+  refresh();
+}
+
+async function resetPeak() { await api("/api/peak/reset", "POST"); refresh(); }
+
+async function startRound(two) {
+  if (two) await api("/api/rounds/two", "POST", {stagger_ms: 80});
+  else await api("/api/rounds", "POST");
+  setTimeout(refresh, 100);
+  setTimeout(refresh, 600);
+}
+
+function stCell(res) {
+  if (!res) return '<span class="note">-</span>';
+  return `<span class="st-${res.status}">${res.status}</span>
+          <div class="note">${res.detail}<br>${res.elapsed_ms}ms · seq=${res.seq}</div>`;
+}
+
+async function refreshRounds() {
+  const d = await api("/api/rounds");
+  const tb = document.getElementById("rounds");
+  if (!d.rounds.length) { tb.innerHTML = '<tr><td colspan="6" class="note">暂无轮次</td></tr>'; return; }
+  tb.innerHTML = d.rounds.slice().reverse().map(r => {
+    const cells = r.results
+      ? Object.entries(r.results).map(([pid, res]) =>
+          `<div><b>${pid}</b>：${stCell(res)}</div>`).join("")
+      : '<span class="st-running">running…</span>';
+    const notes = (r.analysis || []).map(n =>
+      n.kind === "false_positive"
+        ? `<div class="fp">⚠ ${n.message}</div>`
+        : `<div class="ok-note">✓ ${n.message}</div>`).join("") || '<span class="note">—</span>';
+    return `<tr>
+      <td><code>${r.round_id.slice(0,8)}</code><br><span class="note">${r.tag||""}</span></td>
+      <td><span class="pill p-${r.engine}">${r.engine}</span></td>
+      <td class="st-${r.state}">${r.state}</td>
+      <td>${r.elapsed_ms ?? "-"} ms<br><span class="note">预算≤500：${r.budget_ok ?? "-"}</span></td>
+      <td>${cells}</td>
+      <td>${notes}${r.stats?`<div class="note" style="margin-top:6px">峰值=${r.stats.gauge_peak_in_process}，丢弃串轮/迟到包=${r.stats.discarded_packets}</div>`:""}</td>
+    </tr>`;
+  }).join("");
+}
+
+refresh();
+setInterval(refresh, 1500);
+</script>
+</body>
+</html>
